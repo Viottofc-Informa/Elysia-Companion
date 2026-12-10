@@ -30,6 +30,19 @@ tests/**
 .git
 mockup-*.html
 
+# Claude Code session artifacts. .gitignore covers these, but .vscodeignore does
+# NOT read .gitignore — it needs its own rule. Without this, a git worktree living
+# under .claude/worktrees/ is packaged into the VSIX, complete with its own
+# node_modules: 53 MB on disk, 7.7 MB compressed, and every source file in the
+# extension duplicated. The glob needs `**` to reach nested worktree directories.
+.claude/**
+
+# Local-only backups of the failed v0.3.0 attempt. Git-ignored, but vsce does not
+# read .gitignore — this shipped 178 KB of stale .bak/.corrupted files in v0.3.3
+# until it was added here.
+backup_v0.3.0_attempt/**
+
+
 # NOTE: do NOT add `!out/**` here. Nothing above excludes `out/`, so the negation
 # is unnecessary — and because it runs after `**/*.map`, it re-included the source
 # maps that rule had excluded. The compiled JS ships; the maps do not.

@@ -7,9 +7,12 @@ const path = require('path');
 const src = path.join(__dirname, 'emitted.html');
 let html = fs.readFileSync(src, 'utf8');
 
-const MODELS = ['kimi-k2.7-code', 'kimi-k3', 'zai.glm-5.3', 'gpt-5.6-luna', 'gpt-5.3-codex',
-  'gpt-5-4', 'gpt-5-4-mini', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'deepseek-v4',
-  'deepseek-v4.1-flash', 'minimax-m2.5', 'gpt-6.1-sol'];
+// Real pre-rendered rows, from the frozen CLI fixture — the preview shows exactly
+// what the extension posts, so it cannot drift from what ships.
+const catalog = require('../out/modelCatalog.js');
+const MODELS = catalog.buildModelViews(
+  catalog.parseModelsJson(fs.readFileSync(path.join(__dirname, 'fixtures', 'models_0.3.13.json'), 'utf8'))
+);
 const ACTIVE = 'deepseek-v4.1-flash';
 
 // Stub the VS Code bridge, then render and open the dropdown on load.

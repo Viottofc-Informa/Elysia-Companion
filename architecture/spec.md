@@ -74,7 +74,7 @@ interface ElysiaConfig {
   workspace: string;           // "ws-inform-1a0500"
   configId: string;          // "pc-defaul-0c6289"
   langSmithEnabled: boolean; // true
-  status: string;            // "Active"
+  status?: string;           // "Active" — optional; see the Usage note below
   usedAmount: number;        // 64.1131
   totalAmount: number;       // 200.00
   percentage: number;          // 32.1
@@ -101,7 +101,15 @@ Parsing rules:
 - **Workspace**: Line starts with "Workspace", extract after ":"
 - **Config ID**: Line starts with "Config ID", extract after ":"
 - **LangSmith**: Line starts with "LangSmith", check for "enabled"
-- **Status**: Line starts with "Status", extract after ":"
+- **Status**: Line starts with "Status" **and the parser is inside the `Usage`
+  section**, extract after ":". The label is section-scoped on purpose: the CLI
+  reuses `Status` under both Usage (`Active`) and Compression (`enabled`), and a
+  bare prefix match takes whichever comes last — which made the Configuration card
+  report `enabled`. The Compression status has its own path
+  (`getCompressionStatus()`).
+- **Sections**: `Elysia Config`, `Usage`, `Compression` are recognised as section
+  headers and switch the parser's current section. Any line matching a header
+  exactly is consumed as a header, not parsed as a field.
 - **Resets** (v0.3.10+): Line starts with "Resets", extract after ":"
 - **Expires** (v0.3.10+): Line starts with "Expires", extract after ":"
 - **Usage**: Line starts with "Used", regex `\$([\d.]+)\s*/\s*\$([\d.]+)`, or "-" for reset state
@@ -110,121 +118,123 @@ Parsing rules:
 
 ---
 
-### Models Output
+### Models Output (CLI 0.3.13+)
 
-Example:
-```
-Available models
------------------
-  zai.glm-5
-  kimi-k2.5  ← active
-  claude-sonnet-5
-  claude-sonnet-4-6
-  claude-haiku-4-5
-  gpt-5-4
-  gpt-5-4-nano
-  gpt-5-4-mini
-  deepseek-v3
-  mistral-large-3
-  llama-4-maverick-17b-instruct
-  llama-4-scout-17b-instruct
-  minimax-m2.5
+Source: `elysia-code --models-json` — machine-readable, and the **single source of
+truth for every per-model number**.
+
+```json
+{
+  "version": "0.3.13",
+  "models": [
+    {
+      "id": "deepseek-v4.1-flash",
+      "default": true,
+      "active": true,
+      "context_tokens": 1048576,
+      "auto_compact_tokens": 900000,
+      "input_usd_per_1m": "$0.37",
+      "output_usd_per_1m": "$1.50"
+    }
+  ]
+}
 ```
 
 Parsed to:
+
 ```typescript
 interface ModelsResponse {
-  models: string[];       // All model names
-  activeModel: string;    // The one marked with "← active"
+  version: string;
+  models: ModelInfo[];
+  active: string | null;   // null when no model carries the flag — NOT 'unknown'
+}
+
+interface ModelInfo {
+  id: string;
+  isDefault: boolean;
+  isActive: boolean;
+  contextTokens: number | null;      // null when the CLI reports none
+  autoCompactTokens: number | null;
+  input: ModelPrice | null;          // null when absent or unparseable
+  output: ModelPrice | null;
+}
+
+interface ModelPrice {
+  short: number;      // USD per 1M tokens, short prompt
+  long: number;       // USD per 1M tokens, long prompt (=== short when untiered)
+  isTiered: boolean;
 }
 ```
 
 Parsing rules:
-1. Skip header lines: "Available models", lines starting with "---"
-2. Skip empty lines
-3. For each line:
-   - If contains "← active":
-     - Remove "← active" to get model name
-     - Mark as activeModel
-   - Else if not "OK":
-     - First word before whitespace is model name
+1. Pass **stdout only** — the CLI routes warnings to stderr precisely so this
+   output stays parseable.
+2. `JSON.parse` the whole stdout. **No line-based parsing.** If it fails, return
+   an empty `ModelsResponse` — never throw, and never fall back to line parsing.
+3. Skip entries with a missing or non-string `id`.
+4. Coerce `context_tokens` / `auto_compact_tokens` to a number, else `null`.
+5. Prices are **strings**, because the tiered form (`"$0.11 / $0.55"`) would not
+   fit a number. `parsePrice` extracts the numeric groups:
+   - `"$0.37"` → `{ short: 0.37, long: 0.37, isTiered: false }`
+   - `"$0.11 / $0.55"` → `{ short: 0.11, long: 0.55, isTiered: true }`
+   - anything unparseable → `null`. **Never `NaN`** — it would render as `$NaN`.
 
-**Important:** `--models` returns **names only**. It carries no context window,
-pricing, or description — measured against CLI 0.3.12, where the metadata lives in
-`MODEL_CONTEXT_LIMITS` / `MODEL_COSTS` but is printed only for the active model via
-`--config`. Per-model metadata therefore comes from the catalog below.
+> **Why this replaced line parsing.** `--models` changed shape in 0.3.13 from one
+> bare id per line to five lines per model (`id` + Context + Auto compact +
+> Input / 1M + Output / 1M), and the active marker changed from `← active` to the
+> `[default, active]` tag. The old line parser returned **72 "models"** from that
+> output — including the literal ids `Context`, `Auto`, `Input`, `Output`,
+> `Price`, `Pricing:` — and `activeModel: 'unknown'`. `tests/model_data.js` pins
+> the correct result (14 models, no garbage rows) against a frozen copy of real
+> CLI output, so a shape change fails the suite instead of reaching the dropdown.
+
+#### Tier threshold is not available
+
+`--models-json` does **not** report the prompt-length threshold at which a tiered
+model switches rate (the CLI hardcodes `100K` only in its human-readable text).
+The UI therefore uses generic wording — `(short prompt)` / `(long prompt)` — rather
+than curating a magic number in the extension. A future tiered model then works
+with no code change. This was a deliberate decision, recorded as D4 in
+`plans/models_json_migration_plan.md`.
 
 ---
 
-### Model Metadata Catalog (v0.3.2, `src/modelCatalog.ts`)
+### Model Metadata Catalog (v0.3.3, `src/modelCatalog.ts`)
 
-Source: curated from https://pilots.ai.informa.com/elysia-code/ (pricing table dated
-19 Oct 2026), verified 2026-11-23. Not live gateway output — the dropdown footer
-states the source and verification date for exactly this reason.
+The catalog now holds **prose only** — `label` and `bestFor` — because every
+numeric field now comes from the CLI. This reverses the original reason for the
+catalog (see ADR-009 → ADR-010 in `design.md`).
 
 ```typescript
-interface PriceTier {
-  short: number;       // USD per 1M tokens, prompt <= threshold
-  long: number;        // USD per 1M tokens, prompt > threshold
-  threshold: number;   // token count where `long` applies; 0 = no tiering
-}
-
-interface ModelMeta {
-  label: string;        // "Kimi K3"
-  bestFor: string;      // site "Best for" text; rendered in the tooltip only
-  context: number;      // tokens
-  autoCompact: number;  // tokens
-  input: PriceTier;
-  output: PriceTier;
-}
+// Curated, keyed by CLI model id. No numbers live here any more.
+const MODEL_NOTES: Record<string, { label: string; bestFor: string }>;
 ```
 
-Catalog values (13 models, CLI 0.3.12):
-
-| ID | Context | Auto-compact | Input | Output |
-|----|---------|--------------|-------|--------|
-| `kimi-k2.7-code` | 262,144 | 220,000 | $0.95 | $4.00 |
-| `kimi-k3` | 1,048,576 | 900,000 | $3.30 | $16.50 |
-| `zai.glm-5.3` | 1,048,576 | 900,000 | $1.40 | $4.40 |
-| `gpt-5.6-luna` | 1,050,000 | 900,000 | $0.40 | $1.80 |
-| `gpt-5.3-codex` | 400,000 | 340,000 | $1.75 | $14.00 |
-| `gpt-5-4` | 1,050,000 | 900,000 | $2.50 | $15.00 |
-| `gpt-5-4-mini` | 400,000 | 340,000 | $0.75 | $4.50 |
-| `claude-sonnet-5-5` | 1,000,000 | 850,000 | $2.20 | $11.00 |
-| `claude-haiku-5-5` | 1,000,000 | 850,000 | $0.11 / $0.55 | $0.55 / $2.75 |
-| `deepseek-v4` | 1,048,576 | 900,000 | $1.74 | $3.48 |
-| `deepseek-v4.1-flash` | 1,048,576 | 900,000 | $0.37 | $1.50 |
-| `minimax-m2.5` | 196,608 | 170,000 | $0.30 | $1.20 |
-| `gpt-6.1-sol` | 272,000 | 230,000 | $2.00 | $10.00 |
-
-`claude-haiku-5-5` is the only tiered entry (`threshold: 100000`): its rate depends
-on prompt length. The list shows the short-prompt rate with an `up to 100K` note; the
-tooltip shows both ranges.
-
-**Fallback contract:** a model returned by `--models` but absent from the catalog
-**still renders and remains selectable** — it simply has no second line and no `ⓘ`
-button. Metadata is never fabricated; absent data renders as absent.
+**Fallback contract (now narrower):** a model returned by `--models-json` but
+absent from `MODEL_NOTES` still renders **with its live numbers** — only the prose
+is missing. That is the opposite of the pre-0.3.3 behaviour, where an uncatalogued
+model lost all metadata. Numbers no longer depend on this file at all.
 
 Webview view model (pre-rendered, because model rows are built in browser JS which
 cannot call the TypeScript formatters):
 
 ```typescript
-interface ModelMetaView {
-  label: string;
-  line2: string;            // "262K ctx · $0.95 in / $4.00 out"
-  bestFor: string;
-  contextText: string;      // "1,048,576 tokens"
-  autoCompactText: string;  // "900,000 tokens"
-  inputLines: string[];     // flat: 1 entry; tiered: 2 entries
+interface ModelView {
+  id: string;
+  label: string;              // curated label, else the raw id
+  isActive: boolean;
+  isDefault: boolean;
+  line2: string | null;       // "262K ctx · $0.95 in / $4.00 out"
+  hasTip: boolean;            // false when there is no prose AND no numbers
+  bestFor: string | null;
+  contextText: string | null;   // "1,048,576 tokens"
+  autoCompactText: string | null;
+  inputLines: string[];         // flat: 1 entry; tiered: 2 entries
   outputLines: string[];
 }
 ```
 
 Webview invariants (all three are enforced, not incidental):
-- **Catalog lookup must be an own-property check.** Plain bracket access reaches
-  `Object.prototype`, so a gateway model named `toString` or `constructor` would look
-  like it had metadata and render a literal `"undefined"`. The webview uses
-  `Object.prototype.hasOwnProperty.call`, mirroring `getModelMeta`.
 - **Inline handlers receive the row index, never the model ID.** HTML character
   references are decoded before an attribute value is compiled as JS, so an ID
   containing `'` would break out of the string literal. Indices are plain digits.
@@ -235,14 +245,21 @@ Webview invariants (all three are enforced, not incidental):
   silently — the row looks clickable but does nothing. The handler therefore calls
   `selectModelByIndex(<n>)`, a `window`-level function that closes over
   `availableModels` and resolves the ID internally.
+- **Every interpolated string is escaped.** `line2` and `bestFor` carry
+  gateway-supplied text at runtime, so they are data, not trusted markup.
+- **`hasOwnProperty` lookups are no longer needed.** The old design looked a model
+  id up in an injected object, so an id like `toString` reached `Object.prototype`
+  and rendered a literal `"undefined"`. Rows are now resolved objects built by the
+  extension, which closes that class structurally. `tests/dom_sim.js` pins it.
 
 Formatting rules:
 - `formatContext` **floors** at 1M and 1K boundaries — context is a capacity, so
   rounding up would overstate it. `196608` → `"196K"`, not `"197K"`. All values at or
   above 1M collapse to `"1M"`, normalising 1,048,576 / 1,050,000 / 1,000,000.
-- `formatUsd` always renders two decimals, matching the site's table.
-- The view model is serialised JSON into the webview with `</` escaped as `<\/` so it
-  cannot terminate the enclosing `<script>` block.
+- `formatUsd` always renders two decimals, matching the CLI's table.
+- **Views travel over `postMessage`, not through the HTML template.** That is a
+  structured channel, so the `</`-escaping the injected catalog blob required is
+  gone with it — the risk cannot recur on this path.
 
 ---
 

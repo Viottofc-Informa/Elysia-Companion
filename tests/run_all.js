@@ -1,20 +1,24 @@
-// Test runner for the webview layer. Runs the two harnesses in order:
+// Test runner for the extension's non-host layers. Runs three harnesses in order:
 //
-//   emit_html.js — extracts the REAL webview HTML from the compiled extension
-//                  (with a stubbed `vscode` module) and asserts on the emitted
-//                  markup and client-side template source.
-//   dom_sim.js   — executes that emitted HTML's actual script against a DOM stub
-//                  with configurable geometry, including the inline attribute
-//                  handlers a browser would evaluate in global scope.
+//   model_data.js — pure functions over FROZEN REAL CLI fixtures: JSON parsing,
+//                   price parsing, view building, and --config status. This is
+//                   where the "72 rows of garbage" regression is pinned.
+//   emit_html.js  — extracts the REAL webview HTML from the compiled extension
+//                   (with a stubbed `vscode` module) and asserts on the emitted
+//                   markup and client-side template source.
+//   dom_sim.js    — executes that emitted HTML's actual script against a DOM stub
+//                   with configurable geometry, including the inline attribute
+//                   handlers a browser would evaluate in global scope.
 //
-// Both write and read tests/emitted.html, hence the ordering. Neither requires the
-// VS Code Extension Host, so this runs anywhere Node does.
+// emit_html.js writes tests/emitted.html and dom_sim.js reads it, hence their
+// ordering. None requires the VS Code Extension Host, so this runs anywhere Node does.
 //
 // Usage: npm test
 const { spawnSync } = require('child_process');
 const path = require('path');
 
 const HARNESSES = [
+  { file: 'model_data.js', label: 'Data path (CLI fixtures)' },
   { file: 'emit_html.js', label: 'Static checks (emitted HTML)' },
   { file: 'dom_sim.js', label: 'Behavioural checks (DOM simulation)' }
 ];

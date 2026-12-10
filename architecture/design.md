@@ -7,7 +7,7 @@ tags:
   - design
   - adr
   - decisions
-generated: { by: "human:viottof", at: '2026-10-13T00:00:00Z' }
+generated: { by: "human:viottof", at: '2026-12-10T00:00:00Z' }
 status: stable
 ---
 
@@ -263,7 +263,7 @@ does not — and need not — kill the Claude Code process directly.
 ## ADR-009: Model metadata is a curated catalog in the extension, not read from the CLI
 
 ### Status
-✅ Accepted (2026-11-23)
+⛔ **Superseded by [ADR-010](#adr-010-models-json-is-the-source-of-truth-for-per-model-numbers) (2026-12-10)** — the CLI has since shipped the flag this ADR named as the durable fix. Kept for the reasoning trail.
 
 ### Context
 
@@ -315,10 +315,73 @@ curation, so the sync would be partial at best.
 precedent (`--compression-stats --json`). Rejected as the *immediate* path because it
 blocks this redesign on an upstream release. The catalog view model is shaped so the
 source can be swapped for CLI JSON later without touching the UI or the types.
+**This is what eventually happened — see ADR-010.**
 
 **Add the flag now, catalog as interim** — rejected as speculative architecture. Adds
 an indirection layer today for a CLI change that may or may not be prioritised; the
 swap is a one-function change whenever it does land.
+
+### Outcome
+
+The predicted "one-function change" held: the swap in ADR-010 replaced the numeric
+table without touching the webview's rendering, the tooltip geometry, or the
+global-scope handler contract. The catalog survived as the source of the prose it
+had always been uniquely responsible for.
+
+---
+
+## ADR-010: `--models-json` is the source of truth for per-model numbers
+
+### Status
+✅ Accepted (2026-12-10) — supersedes ADR-009
+
+### Context
+
+CLI 0.3.13 changed `--models` from one bare id per line to **five lines per model**
+and replaced the `← active` marker with a `[default, active]` tag. The extension's
+line-based parser did not know that, and returned **72 "models"** — including the
+literal ids `Context`, `Auto`, `Input`, `Output` and `Price` — with
+`activeModel: 'unknown'`. A user saw parser output rendered as selectable models.
+
+The same release added `--models-json`, reporting `context_tokens`,
+`auto_compact_tokens`, `input_usd_per_1m`, `output_usd_per_1m` and the
+`default`/`active` flags **for every model** — everything ADR-009 had to curate.
+
+### Decision
+
+1. Read `--models-json` and `JSON.parse` it. Delete the line parser entirely rather
+   than teaching it the new text format: the JSON keys are a contract, whereas the
+   text layout is presentation and had just broken us once.
+2. **Delete the numeric catalog.** Context and pricing are no longer transcribed
+   into `modelCatalog.ts`. The catalog keeps only `label` and `bestFor`, which the
+   CLI genuinely does not provide.
+3. Keep parsing and formatting in `modelCatalog.ts`, which imports nothing from
+   `vscode`, so the whole data path is testable without an Extension Host.
+4. Fix `parseConfigOutput`'s `Status` handling in the same change — see below.
+
+### Consequences
+
+- ✅ Model numbers are live and cannot drift from the gateway
+- ✅ A shape change fails the test suite instead of silently producing garbage rows
+- ✅ The `hasOwnProperty` lookup and its prototype-key bug class are gone: rows are
+  resolved objects built in the extension, not ids looked up in a global map
+- ✅ `amazon.ergo-1.0`, present on the gateway but missing from the curated catalog,
+  now appears with correct metadata — the drift ADR-009 warned about had already happened
+- ⚠️ **Requires CLI 0.3.13+.** Older CLIs have no `--models-json`; the command fails
+  and the dropdown shows its "Failed to load models" state. Accepted: the gateway and
+  the CLI are updated together in this environment
+- ⚠️ Tiered pricing (haiku) loses its explicit `100K` threshold, which the JSON does
+  not carry; the tooltip uses generic `(short prompt)` / `(long prompt)` wording
+  rather than curating a number that could silently go stale
+
+### The `Status` defect, fixed alongside
+
+`parseConfigOutput` matched `Status` with a last-match-wins prefix test. CLI 0.3.13
+prints `Status : Active` in the Usage block and `Status : enabled` in the Compression
+block, so the Configuration card and the status-bar tooltip showed `enabled`. The
+parser is now section-aware and accepts `Status` only inside `Usage`. This was a
+pre-existing latent bug — the second `Status` line only had to appear for it to bite
+— and it was in the same function being touched for an unrelated reason.
 
 ---
 
@@ -355,9 +418,14 @@ Considered building Node.js backend to wrap CLI. Rejected as unnecessary overhea
 
 | Command | Format | Parser |
 |---------|--------|--------|
-| `--config` | Line-based key/value | `parseConfigOutput()` — regex per line |
-| `--models` | Line-based list | `parseModelsOutput()` — skip headers, detect `← active` |
+| `--config` | Line-based key/value, sectioned | `parseConfigOutput()` — regex per line, section-aware for repeated labels |
+| `--models-json` | JSON | `parseModelsJson()` — `JSON.parse`, typed, never throws |
 | `--compression-stats --json` | JSON | `parseCompressionStats()` — `JSON.parse`, flatten nested, discard unused keys |
+
+`parseModelsJson` and the model formatters live in `modelCatalog.ts` (no `vscode`
+import) so `tests/model_data.js` can test the data path with a plain `require`.
+`parseConfigOutput` remains a private method; its test reaches it through the
+prototype with a stubbed output channel.
 
 ---
 
@@ -378,5 +446,5 @@ Consider publishing to VS Code Marketplace vs. manual `.vsix` distribution.
 
 ---
 
-**Last Updated:** 2026-11-23  
+**Last Updated:** 2026-12-10  
 **Maintained by:** Informa AI Team

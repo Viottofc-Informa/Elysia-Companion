@@ -5,6 +5,64 @@
 
 ---
 
+## 2026-12-10 — Models JSON migration (v0.3.3)
+
+### Summary
+CLI 0.3.13 reshaped `--models` (five lines per model, `[default, active]` tag instead
+of `← active`) and added `--models-json`. The extension's line-based parser returned
+**72 "models"** — including literal `Context`, `Auto`, `Input`, `Output` and `Price`
+rows — and reported the active model as `unknown`. Per-model numbers now come from
+the CLI rather than a curated table.
+
+### Changed
+- `src/elysiaService.ts` — `getModels()` runs `--models-json`; `parseModelsOutput()`
+  deleted; `status` is now optional
+- `src/modelCatalog.ts` — rewritten. Numeric catalog removed; holds prose only
+  (`label`, `bestFor`). Added `parsePrice`, `parseModelsJson`, `buildModelViews`
+- `src/detailsPanel.ts` — `modelsLoaded` carries pre-rendered `ModelView[]`; the
+  injected `MODEL_CATALOG` blob and its `lookupMeta` are gone
+- Tiered pricing: the CLI's JSON omits the 100K threshold, so wording is now
+  `(short prompt)` / `(long prompt)` — decision D4, no curated magic number
+
+### Fixed
+- **The 72-row model list.** Root cause: the parser assumed the pre-0.3.13 text
+  format. Pinned by `tests/model_data.js` against a frozen real CLI fixture, so a
+  future shape change fails the suite instead of reaching the dropdown
+- **`Status: enabled` on the Configuration card.** `parseConfigOutput` matched
+  `Status` last-match-wins, and the CLI prints it under both Usage (`Active`) and
+  Compression (`enabled`). Now section-aware
+- `amazon.ergo-1.0` appeared name-only — on the gateway but missing from the catalog
+
+### Verification
+`npm test` 87/87 (was 58). New harness `tests/model_data.js` (27 checks) covers the
+data path with no Extension Host. Mutation-tested: reverting the `Status` fix fails
+1 check; feeding the old text output to the JSON parser fails the model-count pin.
+
+### Packaging fix (found during release)
+The first `vsce package` produced a **7.68 MB / 2147-file** VSIX against v0.3.2's
+52.9 KB / 14 files. Cause: **`.vscodeignore` does not read `.gitignore`.** Two
+git-ignored paths had no `.vscodeignore` rule of their own, so `vsce` bundled them:
+
+- `.claude/worktrees/model-selector-metadata/**` — a stale git worktree with its own
+  `node_modules` (53 MB on disk). `.vscodeignore` had no `.claude` entry at all.
+- `backup_v0.3.0_attempt/**` — 178 KB of stale `.bak`/`.corrupted` files
+
+Both are now excluded; the VSIX is back to 14 files / 54.7 KB. The stale worktree
+was deregistered with `git worktree remove` (its files could not be deleted from the
+shell — a permissions issue, unrelated to the packaging fix, which stands on its own).
+
+This affects any build made from this checkout, not just this change.
+
+### Notes
+- Requires CLI 0.3.13+. On an older CLI the dropdown shows "Failed to load models"
+- The `hasOwnProperty` lookup the old design needed is gone — rows are resolved
+  objects, so the prototype-key bug class is closed structurally
+- Found while working, not fixed (out of scope): `currentModel = '${config.model}'`
+  in the webview template interpolates a gateway id into a JS string literal. A model
+  id containing `'` would break the page. Low severity; noted for a follow-up
+
+---
+
 ## 2026-11-23 — Rich model selector (v0.3.2)
 
 ### Summary

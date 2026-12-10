@@ -92,19 +92,47 @@ function check(name, fn) {
   }
 }
 
-const MODELS = ['kimi-k2.7-code', 'kimi-k3', 'zai.glm-5.3', 'gpt-5.6-luna', 'gpt-5.3-codex',
-  'gpt-5-4', 'gpt-5-4-mini', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'deepseek-v4',
-  'deepseek-v4.1-flash', 'minimax-m2.5', 'gpt-6.1-sol'];
+// Rows are the pre-rendered ModelView objects the extension posts, derived from
+// the REAL CLI fixture rather than hand-written — so this harness exercises the
+// same shapes the extension actually sends. See tests/model_data.js for the
+// parsing and formatting themselves.
+const catalog = require('../out/modelCatalog.js');
+const MODEL_VIEWS = catalog.buildModelViews(
+  catalog.parseModelsJson(fs.readFileSync(path.join(__dirname, 'fixtures', 'models_0.3.13.json'), 'utf8'))
+);
+const MODELS = MODEL_VIEWS;
 const ACTIVE = 'deepseek-v4.1-flash';
+const activeIndex = () => MODELS.findIndex((v) => v.id === ACTIVE);
+const idx = (id) => MODELS.findIndex((v) => v.id === id);
 
 // ---------- rendering ----------
 check('webview script executes', () => { const b = boot(); return typeof b.w.displayModels === 'function'; });
 
-check('all 13 rows render with a metadata line', () => {
+check('all 14 rows render with a metadata line', () => {
   const b = boot();
   b.w.displayModels(MODELS, ACTIVE);
   const lines = (b.els.modelList.innerHTML.match(/model-item-meta/g) || []).length;
-  return lines === 13 || 'only ' + lines + ' metadata lines';
+  return lines === 14 || 'only ' + lines + ' metadata lines';
+});
+
+check('row count matches the gateway list exactly', () => {
+  const b = boot();
+  b.w.displayModels(MODELS, ACTIVE);
+  const rows = (b.els.modelList.innerHTML.match(/class="model-item /g) || []).length;
+  return rows === 14 || rows + ' rows rendered';
+});
+
+check('no parser-garbage row is ever rendered', () => {
+  // The regression that prompted this work: "Context"/"Input"/"Output" appearing
+  // as selectable models. Guarded at the data layer too (model_data.js), but a
+  // rendering check here means a future re-introduction cannot reach the user.
+  const b = boot();
+  b.w.displayModels(MODELS, ACTIVE);
+  const h = b.els.modelList.innerHTML;
+  const bad = ['Context', 'Auto', 'Input', 'Output', 'Price', 'Pricing:'].filter(
+    (g) => new RegExp('model-item-name">' + g + '<').test(h)
+  );
+  return bad.length === 0 || 'garbage rows rendered: ' + JSON.stringify(bad);
 });
 
 check('active row carries the badge', () => {
@@ -126,17 +154,40 @@ check('footer hidden when the list fails to load', () => {
 });
 
 // ---------- prototype-key ids (review finding 1) ----------
-['toString', 'constructor', 'valueOf', 'hasOwnProperty', '__proto__', 'toLocaleString'].forEach((id) => {
-  check('prototype-key id "' + id + '" degrades to name-only', () => {
+// The old bug class: a gateway model named "toString" hit Object.prototype during a
+// catalog lookup, rendering a literal "undefined" line and throwing in the tooltip.
+// The lookup is gone — rows are resolved objects built by the extension — so the
+// class is closed structurally. One check pins that, replacing six per-id ones.
+check('a prototype-key id renders as inert data', () => {
+  const b = boot();
+  b.w.displayModels(
+    [{ id: 'toString', label: 'toString', isActive: false, isDefault: false,
+       line2: null, hasTip: false, bestFor: null, contextText: null,
+       autoCompactText: null, inputLines: [], outputLines: [] }],
+    'toString'
+  );
+  const h = b.els.modelList.innerHTML;
+  if (/undefined/.test(h)) { return 'rendered literal "undefined"'; }
+  if (/model-info-btn/.test(h)) { return 'showed a tip button for a model with nothing to show'; }
+  b.w.showModelTip(b.els.modelList, 0);   // must not throw
+  return true;
+});
+
+['__proto__', 'constructor', 'hasOwnProperty'].forEach((id) => {
+  check('id "' + id + '" cannot reach Object.prototype through a view', () => {
     const b = boot();
-    b.w.displayModels([id, 'kimi-k3'], 'kimi-k3');
+    b.w.displayModels(MODELS, ACTIVE);
+    // A hostile id arriving in the list must stay a plain string field.
+    b.w.displayModels(
+      [{ id, label: id, isActive: false, isDefault: false, line2: '1M ctx · $1.00 in / $1.00 out',
+         hasTip: true, bestFor: 'x', contextText: '1,000,000 tokens',
+         autoCompactText: '900,000 tokens', inputLines: ['$1.00 / 1M tokens'],
+         outputLines: ['$1.00 / 1M tokens'] }],
+      'other'
+    );
     const h = b.els.modelList.innerHTML;
-    if (/undefined/.test(h)) { return 'rendered literal "undefined"'; }
-    const seg = h.slice(h.indexOf('>' + id + '<') - 200, h.indexOf('>' + id + '<') + 200);
-    if (/model-info-btn/.test(seg)) { return 'showed info button for uncatalogued id'; }
-    // hovering must not throw
-    b.w.showModelTip(b.els.modelList, 0);
-    return true;
+    return (!/undefined/.test(h) && h.includes('model-item-name">' + id + '<'))
+      || 'hostile id mishandled';
   });
 });
 
@@ -162,8 +213,7 @@ check('footer hidden when the list fails to load', () => {
 check('selectModel still reaches the right id through the index', () => {
   const b = boot();
   b.w.displayModels(MODELS, ACTIVE);
-  // index 1 is kimi-k3
-  b.w.selectModel(b.w.availableModels ? b.w.availableModels[1] : MODELS[1]);
+  b.w.selectModel(MODELS[idx('kimi-k3')].id);
   return b.els.newModelDisplay.textContent === 'kimi-k3';
 });
 
@@ -214,7 +264,7 @@ check('tooltip flips above when there is no room below', () => {
 check('flat model tooltip shows single input/output rows', () => {
   const b = boot();
   b.w.displayModels(MODELS, ACTIVE);
-  b.w.showModelTip(b.els.anchor, MODELS.indexOf('kimi-k3'));
+  b.w.showModelTip(b.els.anchor, idx('kimi-k3'));
   const h = b.els.modelTooltip.innerHTML;
   return (/Kimi K3/.test(h) && /1,048,576 tokens/.test(h) && /\$3\.30 \/ 1M tokens/.test(h))
     || 'missing expected content';
@@ -223,16 +273,45 @@ check('flat model tooltip shows single input/output rows', () => {
 check('tiered model tooltip shows BOTH price ranges', () => {
   const b = boot();
   b.w.displayModels(MODELS, ACTIVE);
-  b.w.showModelTip(b.els.anchor, MODELS.indexOf('claude-haiku-5-5'));
+  b.w.showModelTip(b.els.anchor, idx('claude-haiku-5-5'));
   const h = b.els.modelTooltip.innerHTML;
-  return (/up to 100K prompt/.test(h) && /over 100K prompt/.test(h)) || 'tier range missing';
+  return (/short prompt/.test(h) && /long prompt/.test(h)) || 'tier range missing';
 });
 
-check('unknown model: hovering its index is a no-op', () => {
+check('tooltip never claims a threshold the CLI did not supply', () => {
   const b = boot();
-  b.w.displayModels(['nope-not-real'], 'x');
+  b.w.displayModels(MODELS, ACTIVE);
+  b.w.showModelTip(b.els.anchor, idx('claude-haiku-5-5'));
+  const h = b.els.modelTooltip.innerHTML;
+  return !/100K|100,000/.test(h) || 'invented a tier threshold: ' + h;
+});
+
+check('model with nothing to show: hovering its index is a no-op', () => {
+  const b = boot();
+  b.w.displayModels(
+    [{ id: 'nope-not-real', label: 'nope-not-real', isActive: false, isDefault: false,
+       line2: null, hasTip: false, bestFor: null, contextText: null,
+       autoCompactText: null, inputLines: [], outputLines: [] }],
+    null
+  );
   b.w.showModelTip(b.els.anchor, 0);
-  return !b.els.modelTooltip.classes.has('open') || 'opened tooltip for uncatalogued model';
+  return !b.els.modelTooltip.classes.has('open') || 'opened a tooltip with no content';
+});
+
+check('model with numbers but no prose still gets a usable tooltip', () => {
+  // The degradation case that matters now: uncatalogued model, live numbers.
+  const b = boot();
+  b.w.displayModels(
+    [{ id: 'brand-new', label: 'brand-new', isActive: false, isDefault: false,
+       line2: '500K ctx · $1.00 in / $2.00 out', hasTip: true, bestFor: null,
+       contextText: '500,000 tokens', autoCompactText: '400,000 tokens',
+       inputLines: ['$1.00 / 1M tokens'], outputLines: ['$2.00 / 1M tokens'] }],
+    null
+  );
+  b.w.showModelTip(b.els.anchor, 0);
+  const h = b.els.modelTooltip.innerHTML;
+  return (b.els.modelTooltip.classes.has('open') && /500,000 tokens/.test(h)
+    && !/undefined/.test(h)) || 'numbers-only tooltip broken: ' + h;
 });
 
 check('hideModelTip closes', () => {
@@ -305,7 +384,7 @@ check('clicking a non-active row opens the confirmation dialog', () => {
   const b = boot();
   b.w.displayModels(MODELS, ACTIVE);
   b.els.confirmOverlay.classes.delete('open');
-  const r = clickRow(b, 1);                       // index 1 = kimi-k3
+  const r = clickRow(b, idx('kimi-k3'));
   if (!r.ok) { return r.err; }
   return b.els.confirmOverlay.classes.has('open') || 'dialog did not open';
 });
@@ -313,7 +392,7 @@ check('clicking a non-active row opens the confirmation dialog', () => {
 check('clicking a row resolves the CORRECT model id', () => {
   const b = boot();
   b.w.displayModels(MODELS, ACTIVE);
-  const r = clickRow(b, 1);
+  const r = clickRow(b, idx('kimi-k3'));
   if (!r.ok) { return r.err; }
   return b.els.newModelDisplay.textContent === 'kimi-k3'
     || 'dialog shows "' + b.els.newModelDisplay.textContent + '", expected kimi-k3';
@@ -323,8 +402,7 @@ check('clicking the active row opens no dialog', () => {
   const b = boot();
   b.w.displayModels(MODELS, ACTIVE);
   b.els.confirmOverlay.classes.delete('open');
-  const activeIndex = MODELS.indexOf(ACTIVE);
-  const r = clickRow(b, activeIndex);
+  const r = clickRow(b, activeIndex());
   if (!r.ok) { return r.err; }
   return !b.els.confirmOverlay.classes.has('open') || 'dialog opened for the active model';
 });
@@ -343,7 +421,7 @@ check('every row onclick is global-scope safe', () => {
 check('full click-through: click then confirm posts changeModel', () => {
   const b = boot();
   b.w.displayModels(MODELS, ACTIVE);
-  const r = clickRow(b, 1);
+  const r = clickRow(b, idx('kimi-k3'));
   if (!r.ok) { return r.err; }
   b.w.confirmModelChange();
   return b.posted.some((m) => m.command === 'changeModel' && m.model === 'kimi-k3')

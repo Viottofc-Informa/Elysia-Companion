@@ -1,0 +1,28 @@
+
+Elysia Config
+--------------
+Version      : 0.3.13
+Model        : deepseek-v4.1-flash
+Context      : 1048576 tokens
+Auto compact : 900000 tokens
+Input / 1M   : $0.37 USD
+Output / 1M  : $1.50 USD
+Pricing      : supplied table, added 19 Oct 2026; rates may change
+Private      : false
+Workspace    : ws-inform-1a0500
+Config ID    : pc-defaul-0c6289
+LangSmith    : enabled
+
+Usage
+--------------
+Status     : Active
+Used       : $61.3624 / $200.00
+            [â–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘] 30.7%
+Resets     : Monthly
+Expires    : 2026-12-31
+
+Compression
+--------------
+Status  : enabled
+Log     : C:\Users\ViottoF\.elysia\compression.log
+

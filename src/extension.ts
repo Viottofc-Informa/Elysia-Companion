@@ -134,7 +134,7 @@ export function activate(context: vscode.ExtensionContext) {
     // Get available models
     vscode.commands.registerCommand('elysiaUsage.getModels', async () => {
       if (!elysiaService) {
-        return { models: [], activeModel: 'unknown' };
+        return { version: '', models: [], active: null };
       }
       return await elysiaService.getModels();
     }),

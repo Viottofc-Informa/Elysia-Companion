@@ -1,8 +1,8 @@
 # Elysia Companion — Project Map
 
 > **Project Type:** VS Code Extension  
-> **Status:** ✅ Production Ready (v0.3.2)  
-> **Last Updated:** 2026-11-23  
+> **Status:** ✅ Production Ready (v0.3.3)  
+> **Last Updated:** 2026-12-10  
 > **BLAST Phase:** 5 (Trigger - Deployed)  
 > **Repository:** https://github.com/Viottofc-Informa/Elysia-Companion
 
@@ -20,7 +20,7 @@ Enable Elysia users to monitor usage, manage models, control services, and analy
 
 ### 1.3 Source of Truth
 - **Primary**: `elysia-code --config` (live data)
-- **Models**: `elysia-code --models` (available models)
+- **Models**: `elysia-code --models-json` (available models, with context + pricing)
 - **Compression**: `elysia-code --compression-stats --json` (detailed metrics)
 - **Settings**: VS Code `settings.json`
 
@@ -81,14 +81,44 @@ interface ElysiaConfig {
 }
 ```
 
-### 2.3 Models Response
+### 2.3 Models Response (v0.3.3)
+
+Source: `elysia-code --models-json` — the single source of truth for per-model numbers.
 
 ```typescript
 interface ModelsResponse {
-  models: string[];       // ["zai.glm-5", "kimi-k2.5", "claude-sonnet-5", ...]
-  activeModel: string;    // "kimi-k2.5"
+  version: string;         // "0.3.13"
+  models: ModelInfo[];
+  active: string | null;   // flagged active model; null when none is — not 'unknown'
+}
+
+interface ModelInfo {
+  id: string;                     // "deepseek-v4.1-flash"
+  isDefault: boolean;             // gateway default (what new sessions get)
+  isActive: boolean;              // what this session runs
+  contextTokens: number | null;   // 1048576
+  autoCompactTokens: number | null;
+  input: ModelPrice | null;       // prices are STRINGS in the CLI; parsed here
+  output: ModelPrice | null;
+}
+
+interface ModelPrice {
+  short: number;      // USD per 1M tokens, short prompt
+  long: number;       // USD per 1M tokens, long prompt (=== short when untiered)
+  isTiered: boolean;  // true only for claude-haiku-5-5 today
 }
 ```
+
+**Invariants:**
+- **stdout only.** The CLI routes warnings to stderr so this output stays parseable.
+- **Never line-parse this.** `--models` (the text form) gained four extra lines per
+  model in 0.3.13; the old line parser returned 72 "models" including literal
+  `Context`/`Input`/`Output` rows. `tests/model_data.js` pins the correct result
+  (14 models) against a frozen real fixture.
+- **Degrade, never throw.** Malformed JSON yields an empty response.
+- **Never `NaN`.** An unparseable price is `null`, which renders as absent — not `$NaN`.
+- The tier threshold (100K for haiku) is **not** in the JSON; the UI uses generic
+  `(short prompt)` / `(long prompt)` wording rather than curating a stale number.
 
 ### 2.4 Compression Stats (Output) — v0.2.0
 
@@ -191,44 +221,53 @@ interface Commands {
 | `🟢 Compression` | 99 | `elysiaUsage.showCompressionDetails` |
 | `🔓 Standard` / `🔒 Private` | 98 | `elysiaUsage.togglePrivateMode` |
 
-### 2.7 Model Metadata Catalog (v0.3.2)
+### 2.7 Model Metadata Catalog (v0.3.3)
 
-Source: curated in `src/modelCatalog.ts` — **not** read from the CLI (see ADR-009).
+Source: `src/modelCatalog.ts` — **prose only**. Every number now comes from the CLI
+(see ADR-010; this supersedes ADR-009).
 
 ```typescript
-interface PriceTier {
-  short: number;      // USD per 1M tokens, prompt at or below `threshold`
-  long: number;       // USD per 1M tokens, prompt above `threshold`
-  threshold: number;  // prompt-token boundary
-}
+// Curated, keyed by CLI model id. No numbers live here any more.
+const MODEL_NOTES: Record<string, { label: string; bestFor: string }>;  // 14 entries
 
-interface ModelMeta {
-  label: string;         // "Kimi K3"
-  bestFor: string;       // "General-purpose coding & long-form tasks"
-  context: number;       // 1048576 (tokens)
-  autoCompact: number;   // 900000 (tokens)
-  input: PriceTier;
-  output: PriceTier;
+interface ModelView {
+  id: string;
+  label: string;              // curated label, else the raw id
+  isActive: boolean;
+  isDefault: boolean;
+  line2: string | null;       // "262K ctx · $0.95 in / $4.00 out"
+  hasTip: boolean;            // false when there is neither prose nor numbers
+  bestFor: string | null;
+  contextText: string | null;   // "1,048,576 tokens"
+  autoCompactText: string | null;
+  inputLines: string[];         // flat: 1 entry; tiered: 2 entries
+  outputLines: string[];
 }
-
-// MODEL_CATALOG: Record<string, ModelMeta> — 13 entries, keyed by CLI model id
 ```
 
 **Invariants:**
-- **Own-property lookup only.** Always resolve via `hasOwnProperty` (wrapped as
-  `lookupMeta()`). A bare `MODEL_CATALOG[id]` reaches `Object.prototype`, so a model
-  named `toString`/`constructor`/`__proto__` renders a literal `"undefined"` line
-  and throws in the tooltip.
-- **Missing entries degrade, never fabricate.** A model absent from the catalog
-  renders name-only: no metadata line, no `ⓘ`, still selectable.
+- **`modelCatalog.ts` imports nothing from `vscode`.** That is what lets
+  `tests/model_data.js` require the compiled output and test the whole data path
+  without an Extension Host. Adding a `vscode` import here breaks that harness.
+- **Missing entry degrades to numbers-only.** A model absent from `MODEL_NOTES`
+  still shows its live context and pricing — only the prose is missing. (The old
+  behaviour — an uncatalogued model showing nothing — is gone, because numbers no
+  longer depend on this file.)
+- **Formatting lives in TypeScript.** Views are pre-rendered by `buildModelViews()`
+  and posted to the webview, which never re-implements formatting or re-derives a
+  price. Views travel over `postMessage`, a structured channel, so no `</`-escaping
+  is needed (the injected-catalog blob and that risk are gone).
+- **Own-property lookups are no longer required.** Rows are resolved objects built
+  in the extension, not ids looked up in a global map, so the prototype-key bug
+  class (a model named `toString` rendering `"undefined"`) is closed structurally.
 - **Inline handler scope.** Webview inline attributes (`onclick`, `onmouseenter`)
   are compiled by the browser with the **global object** as scope chain. Anything
   declared with `let`/`const` inside the webview IIFE is invisible to them. Handlers
   therefore carry only **numeric literals** and call `window`-level functions
   (`selectModelByIndex(n)`, `showModelTip(this, n)`) that close over IIFE state.
   Interpolating a model id into a handler is both an injection risk and a scoping bug.
-- **Formatting lives in TypeScript.** The catalog is pre-rendered to a serialisable
-  view via `buildCatalogView()`; the webview never re-implements formatting.
+- **Every interpolated string is escaped**, including the pre-rendered ones —
+  `line2` and `bestFor` carry gateway-supplied text at runtime.
 
 ---
 
@@ -251,8 +290,10 @@ elysia-companion/
 │   ├── detailsPanel.ts          # Webview HTML/JS/CSS with 3 tabs
 │   ├── modelCatalog.ts          # Curated model metadata (v0.3.2) ★
 │   └── settingsService.ts       # Plugin state: ~/.claude/settings.json (v0.3.1)
-├── tests/                       # Webview test harnesses (run: npm test)
-│   ├── run_all.js               # Runner — both harnesses, fails on FAIL
+├── tests/                       # Test harnesses (run: npm test)
+│   ├── run_all.js               # Runner — all three harnesses, fails on FAIL
+│   ├── model_data.js            # Data path: parsing + formatting over CLI fixtures
+│   ├── fixtures/                # Frozen REAL CLI 0.3.13 output (the regression pin)
 │   ├── emit_html.js             # Static checks on the real emitted HTML
 │   ├── dom_sim.js               # Behavioural checks against a DOM stub
 │   └── make_preview.js          # Builds mockups/model_selector_preview.html
@@ -344,7 +385,7 @@ webview.onDidReceiveMessage(async (msg) => {
 | Restart Service | ✅ | Fixed compression restart with execAsync |
 | Change Model | ✅ | Working after fixing exec pattern |
 | Model Selector | ✅ | Dropdown with active badge in **Usage tab** |
-| Model Metadata | ✅ | v0.3.2 — Context + pricing per row, `ⓘ` detail tooltip, provenance footer |
+| Model Metadata | ✅ | v0.3.3 — Live context + pricing from `--models-json`, per row, `ⓘ` tooltip, active/default badges |
 | Private Mode Toggle | ✅ | Status bar icon + dashboard button |
 | Compression Stats | ✅ | v0.2.0 — Detailed metrics from `--compression-stats --json` |
 | Session/Lifetime Savings | ✅ | v0.2.0 — Tokens and USD saved display |
@@ -393,7 +434,7 @@ View detailed logs:
 ### 6.3 Tests
 
 ```bash
-npm test          # 58 checks — 14 static + 44 behavioural
+npm test          # 87 checks — 27 data + 14 static + 46 behavioural
 ```
 
 No Extension Host required. The harnesses work by extracting the **real** webview
@@ -424,8 +465,8 @@ Test CLI manually before implementing:
 # Get config
 elysia-code --config
 
-# Get models
-elysia-code --models
+# Get models (JSON — the extension's source)
+elysia-code --models-json
 
 # Change model
 elysia-code --model "zai.glm-5"
@@ -478,19 +519,26 @@ elysia-code --compression-enable
 - ⚠️ Two places to keep in sync — a checklist item for every new command
 - 📌 Also applies to `keybindings`, `menus`, and any UI that references a command ID
 
-### ADR-009: Model metadata is a curated catalog, not read from the CLI
+### ADR-009 → ADR-010: Model metadata moved from a curated catalog to the CLI
 
-**Context**: The model selector needed context window and pricing per model. `elysia-code --models` returns **names only**; context and pricing exist in the CLI's `MODEL_CONTEXT_LIMITS` / `MODEL_COSTS` maps but are printed for the **active model only**, and the "Best for" prose does not exist in the CLI at all.
+| | ADR-009 (superseded) | ADR-010 (current) |
+|---|---|---|
+| Model list | `--models`, line-parsed | `--models-json`, `JSON.parse` |
+| Numbers | curated in `modelCatalog.ts` | **live** from `--models-json` |
+| Catalog holds | label, bestFor, context, prices | **label, bestFor only** |
+| Uncatalogued model | name-only, no metadata | live numbers, prose missing |
+| Prototype-key guard | `hasOwnProperty` lookup needed | **not needed** — rows are resolved objects |
 
-**Decision**: Curate the metadata in `src/modelCatalog.ts`, keyed by CLI model id, while the **list** stays live from `--models`.
+**Why it changed:** CLI 0.3.13 reshaped `--models` (five lines per model, `[default,
+active]` tag) and added `--models-json`. The line parser returned **72 "models"**,
+including literal `Context`/`Input`/`Output` rows. ADR-009 had named `--models-json`
+as the durable fix and predicted a one-function swap; that is what happened.
 
-**Consequences**:
-- ✅ Selector is consistent with `pilots.ai.informa.com/elysia-code/` and independent of CLI output format changes
-- ✅ The five `--config` price/context fields still drive the Model Information card; the catalog only enriches the *selector*
-- ⚠️ Catalog drifts as the gateway adds/removes models — a model absent from it degrades to name-only rather than breaking
-- 📌 Numeric fields are verified against the site (13/13); prose is adapted, not verbatim — recorded in the file header
+**Also fixed in the same change:** `parseConfigOutput` matched `Status` last-match-wins
+across sections, so the Configuration card showed the Compression block's `enabled`
+instead of Usage's `Active`. The parser is now section-aware.
 
-See `architecture/design.md` for full ADR history.
+See `architecture/design.md` for the full ADR-010 record and the reasoning trail.
 
 ---
 
