@@ -6,13 +6,13 @@ tags:
   - index
   - navigation
   - documentation
-generated: { by: "human:viottof", at: '2026-11-23T00:00:00Z' }
+generated: { by: "human:viottof", at: '2026-12-10T00:00:00Z' }
 status: stable
 ---
 
 # Elysia Companion — Documentation Index
 
-> **Version:** 0.3.2 | **Status:** Production Ready
+> **Version:** 0.3.3 | **Status:** Production Ready
 
 ## Quick Links
 
@@ -25,15 +25,16 @@ status: stable
 
 ## Architecture Documents
 
-- [Design](design.md) — Architecture Decisions (ADRs, 9 records)
+- [Design](design.md) — Architecture Decisions (ADRs, 10 records)
 - [Specification](spec.md) — Data contracts and schemas
 - [Plugin Manager Plan](plans/plugin_manager_plan.md) — BLAST plan for the Plugins tab (v0.3.1)
 - [Model Selector Metadata Plan](plans/model_selector_metadata_plan.md) — BLAST plan for the model selector redesign (v0.3.2)
+- [Models JSON Migration Plan](plans/models_json_migration_plan.md) — BLAST plan for the CLI 0.3.13 models-json migration (v0.3.3)
 
 ## Development
 
 - Source code: `src/` directory
-- Tests: `tests/` directory — run with `npm test` (58 checks, no Extension Host needed)
+- Tests: `tests/` directory — run with `npm test` (87 checks, no Extension Host needed)
 - Build output: `out/` directory
 - Packaged extension: `releases/` directory
 - Build scripts: `build-release.ps1`, `build-and-package.ps1`, `build-and-package.cmd`
@@ -51,4 +52,4 @@ status: stable
 ---
 
 **Maintained by:** Informa AI Team  
-**Last Updated:** 2026-11-23
+**Last Updated:** 2026-12-10

@@ -1,8 +1,13 @@
 import * as vscode from 'vscode';
 import * as cp from 'child_process';
 import * as util from 'util';
+import { ModelsResponse, parseModelsJson } from './modelCatalog';
 
 const execAsync = util.promisify(cp.exec);
+
+// Section headers in `--config` output. Used to disambiguate labels the CLI
+// repeats across sections — 'Status' appears under both Usage and Compression.
+const CONFIG_SECTIONS = ['Elysia Config', 'Usage', 'Compression'];
 
 export interface ElysiaConfig {
   version: string;
@@ -11,7 +16,12 @@ export interface ElysiaConfig {
   workspace: string;
   configId: string;
   langSmithEnabled: boolean;
-  status: string;
+  /**
+   * Quota status from the Usage block ("Active"). Optional: the CLI omits the
+   * whole Usage block when it cannot reach the gateway, so callers must handle
+   * absence rather than render the string "undefined".
+   */
+  status?: string;
   usedAmount: number;
   totalAmount: number;
   percentage: number;
@@ -246,8 +256,19 @@ export class ElysiaService {
       const lines = output.split('\n');
       const config: Partial<ElysiaConfig> = {};
 
+      // Which section the current line belongs to. The CLI repeats the label
+      // 'Status' under Usage ("Active") and under Compression ("enabled"), so a
+      // bare startsWith('Status') takes whichever comes last — the compression one.
+      let section = '';
+
       for (const line of lines) {
         const trimmed = line.trim();
+
+        const header = CONFIG_SECTIONS.find((h) => trimmed === h);
+        if (header) {
+          section = header;
+          continue;
+        }
 
         // Parse Version
         if (trimmed.startsWith('Version')) {
@@ -309,8 +330,11 @@ export class ElysiaService {
           if (match) config.langSmithEnabled = match[1].trim().toLowerCase() === 'enabled';
         }
 
-        // Parse Status
-        else if (trimmed.startsWith('Status')) {
+        // Parse Status — the quota status, which lives under Usage only. The
+        // Compression block has its own Status ("enabled"), handled by
+        // getCompressionStatus(); letting it through here overwrote the quota
+        // status, so the Configuration card read "enabled" instead of "Active".
+        else if (trimmed.startsWith('Status') && section === 'Usage') {
           const match = trimmed.match(/:\s*(.+)/);
           if (match) config.status = match[1].trim();
         }
@@ -465,8 +489,18 @@ export class ElysiaService {
     }
   }
 
-  // Get available models from elysia-code --models
-  async getModels(): Promise<{ models: string[], activeModel: string }> {
+  /**
+   * Get the gateway's model list with per-model metadata.
+   *
+   * Uses `--models-json` (CLI 0.3.13+). The previous line-based parser assumed one
+   * bare id per line; 0.3.13 prints five lines per model, which made that parser
+   * return 72 "models" including literal "Context", "Input" and "Output" rows.
+   * Reading the JSON removes the parsing entirely — the CLI's keys are the contract,
+   * and a shape change now fails loudly in tests instead of silently producing
+   * garbage rows in the dropdown.
+   */
+  async getModels(): Promise<ModelsResponse> {
+    const empty: ModelsResponse = { version: '', models: [], active: null };
     try {
       const config = vscode.workspace.getConfiguration('elysiaUsage');
       const elysiaCodePath = config.get<string>('elysiaCodePath', 'elysia-code');
@@ -478,53 +512,20 @@ export class ElysiaService {
         ? `cmd.exe /c "${commandPath}"`
         : commandPath;
 
-      this.outputChannel.appendLine(`[ElysiaService] Fetching available models...`);
-      const output = await this.executeCommand(`${execCommand} --models`);
+      this.outputChannel.appendLine(`[ElysiaService] Fetching available models (JSON)...`);
+      const output = await this.executeCommand(`${execCommand} --models-json`);
       this.outputChannel.appendLine(`[ElysiaService] Models output: ${output.substring(0, 500)}`);
 
-      return this.parseModelsOutput(output);
+      const parsed = parseModelsJson(output);
+      this.outputChannel.appendLine(
+        `[ElysiaService] Found ${parsed.models.length} models, active: ${parsed.active ?? 'none'}`
+      );
+      return parsed;
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       this.outputChannel.appendLine(`[ElysiaService] Error fetching models: ${errorMessage}`);
-      return { models: [], activeModel: 'unknown' };
+      return empty;
     }
-  }
-
-  // Parse --models output
-  private parseModelsOutput(output: string): { models: string[], activeModel: string } {
-    const lines = output.split('\n');
-    const models: string[] = [];
-    let activeModel = 'unknown';
-
-    // Skip header lines ("Available models", "-----------------")
-    let started = false;
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-
-      // Skip empty lines and header
-      if (!trimmed || trimmed === 'Available models' || trimmed.startsWith('---')) {
-        continue;
-      }
-
-      // Check for "active" indicator
-      if (trimmed.includes('← active')) {
-        const modelName = trimmed.replace(/\s*← active/, '').trim();
-        if (modelName) {
-          models.push(modelName);
-          activeModel = modelName;
-        }
-      } else if (trimmed && !trimmed.startsWith('OK')) {
-        // Regular model line
-        const modelName = trimmed.split(/\s+/)[0]; // Get first word
-        if (modelName && modelName !== 'Available' && modelName !== 'models') {
-          models.push(modelName);
-        }
-      }
-    }
-
-    this.outputChannel.appendLine(`[ElysiaService] Found ${models.length} models, active: ${activeModel}`);
-    return { models, activeModel };
   }
 
   // Change to a specific model

@@ -21,12 +21,12 @@ timestamp: '2026-11-23'
 
 [![VS Code](https://img.shields.io/badge/VS%20Code-Extension-blue.svg)](https://code.visualstudio.com/)
 [![Informa](https://img.shields.io/badge/Informa-Design%20System-indigo.svg)](https://www.informa.com/)
-[![Version](https://img.shields.io/badge/version-0.3.2-green.svg)](CHANGELOG.md)
-[![Download](https://img.shields.io/badge/Download-VSIX-orange.svg)](releases/elysia-companion-0.3.2.vsix)
+[![Version](https://img.shields.io/badge/version-0.3.3-green.svg)](CHANGELOG.md)
+[![Download](https://img.shields.io/badge/Download-VSIX-orange.svg)](releases/elysia-companion-0.3.3.vsix)
 
 A VS Code extension that provides comprehensive management for the [Elysia](https://elysia.informa.com/) code assistant, including **usage tracking**, **compression stats**, **model switching with metadata**, **plugin management**, **service control**, and **privacy mode management** — following the official **Informa Design System**.
 
-> **Latest Release:** v0.3.2 — [Download VSIX](releases/elysia-companion-0.3.2.vsix) | New: **model metadata** — context window and pricing on every row, with a `ⓘ` detail tooltip!
+> **Latest Release:** v0.3.3 — [Download VSIX](releases/elysia-companion-0.3.3.vsix) | New: **live model metadata** from the CLI — context window and pricing on every row, with a `ⓘ` detail tooltip. Requires Elysia CLI 0.3.13+.
 
 ---
 
@@ -91,13 +91,17 @@ The tooltip adds the **"best for"** description, the exact context window, the
 auto-compact threshold, and the full input/output rate. For models whose pricing
 depends on prompt length, both the short and long-prompt rates are shown.
 
-- **13 models catalogued** — Claude (Sonnet, Haiku), GPT, Kimi, DeepSeek, GLM,
-  MiniMax, and others available on the Informa gateway
+- **Live from the CLI** — context windows and prices come from
+  `elysia-code --models-json`, so they track the gateway instead of a table
+  bundled in the extension
+- **Badges** — `active` marks the model this session is running; `default` marks
+  the one new sessions get. They are not always the same model
 - **Hover or focus** a row to open the tooltip; it flips above the row when there
   is not enough room below, and closes on scroll
-- **Fallback** — a model returned by `elysia-code --models` but not in the catalog
-  still renders and stays selectable, just without the metadata line
-- Metadata source and verification date are shown in the dropdown footer
+- **Fallback** — a model the CLI reports but the extension has no description for
+  still shows its context and pricing; only the prose is missing
+- **Requires Elysia CLI 0.3.13+** — that release added `--models-json`. On an older
+  CLI the dropdown shows "Failed to load models"; everything else keeps working
 
 Selecting a different model opens a confirmation dialog showing old → new before
 applying the change.
@@ -164,12 +168,12 @@ Three tabs, each with its own focus:
 
 ### Quick Install (Latest Release)
 
-**Download:** [elysia-companion-0.3.2.vsix](releases/elysia-companion-0.3.2.vsix)
+**Download:** [elysia-companion-0.3.3.vsix](releases/elysia-companion-0.3.3.vsix)
 
 ```powershell
 # Download and install in one command
-Invoke-WebRequest -Uri "https://github.com/Viottofc-Informa/Elysia-Companion/raw/main/releases/elysia-companion-0.3.2.vsix" -OutFile "elysia-companion-0.3.2.vsix"
-code --install-extension elysia-companion-0.3.2.vsix
+Invoke-WebRequest -Uri "https://github.com/Viottofc-Informa/Elysia-Companion/raw/main/releases/elysia-companion-0.3.3.vsix" -OutFile "elysia-companion-0.3.3.vsix"
+code --install-extension elysia-companion-0.3.3.vsix
 ```
 
 ### From VSIX (Recommended for Teams)
@@ -177,7 +181,7 @@ code --install-extension elysia-companion-0.3.2.vsix
 1. Download the latest `.vsix` from [releases/](releases/)
 2. Install via command line:
    ```powershell
-   code --install-extension elysia-companion-0.3.2.vsix
+   code --install-extension elysia-companion-0.3.3.vsix
    ```
 3. Or drag-and-drop the `.vsix` file into VS Code Extensions panel
 
@@ -193,7 +197,7 @@ cd elysia-companion
 npm install
 npm run compile
 npx vsce package --no-dependencies
-code --install-extension elysia-companion-0.3.2.vsix
+code --install-extension elysia-companion-0.3.3.vsix
 ```
 
 ---
@@ -286,59 +290,26 @@ Available via Command Palette (`Ctrl+Shift+P`):
 
 ### Model Row Shows No Metadata
 
-Rows without a second line or `ⓘ` button are models the gateway returned that are
-not yet in the extension's catalog — they remain fully selectable. Run
-`elysia-code --models` to confirm the model name, and check the dropdown footer
-for the catalog's verification date.
+A row with no second line means the CLI reported no context or pricing for that
+model, which happens for a retired model. The row is still selectable. Run
+`elysia-code --models-json` to see what the CLI reports.
 
----
-
-## Architecture
-
-```
-elysia-companion/
-├── src/
-│   ├── extension.ts          # Entry point, command registration
-│   ├── elysiaService.ts      # Core service, CLI communication, parsing ★
-│   ├── statusBarManager.ts   # Status bar UI management
-│   ├── detailsPanel.ts       # Webview dashboard (HTML/JS/CSS)
-│   ├── modelCatalog.ts       # Curated model metadata (context, pricing, "best for")
-│   └── settingsService.ts    # Plugin state I/O (~/.claude/settings.json)
-├── out/                      # Compiled JavaScript
-├── releases/                 # Packaged VSIX files
-│   └── elysia-companion-0.3.2.vsix
-├── architecture/
-│   ├── design.md             # Architecture decisions (ADRs)
-│   └── spec.md               # Data contracts
-├── tools/
-│   └── build_vscode_extension.py  # Build + package (Python)
-├── build-release.ps1         # Build + package script (PowerShell)
-├── build-release.sh          # Build + package script (Bash)
-├── build-and-package.ps1     # Build + package + install (PowerShell)
-├── build-and-package.cmd     # Build + package + install (Command)
-├── README.md                 # This file
-├── RELEASE_NOTES.md          # Release notes for latest version
-├── CHANGELOG.md              # Version history
-├── CLAUDE.md                 # Project map (BLAST Phase 0)
-├── log.md                    # Development log (OKF)
-└── package.json              # Extension manifest
-```
 
 ### Elysia CLI Commands Used
 
 | CLI Command | Used By | Purpose |
 |-------------|---------|---------|
 | `elysia-code --config` | Usage Tracking | Fetch live usage and configuration |
-| `elysia-code --models` | Model Selector | List available models |
+| `elysia-code --models-json` | Model Selector | List available models with metadata |
 | `elysia-code --model "<name>"` | Model Selector | Switch active model |
 | `elysia-code --private <bool>` | Private Mode | Toggle private/standard mode |
 | `elysia-code --compression-restart` | Restart Service | Atomically restart compression proxy |
 | `elysia-code --compression-enable` | Restart Service | Fallback for older CLIs |
 | `elysia-code --compression-stats --json` | Compression Tab | Fetch detailed compression metrics |
 
-Model metadata (context window, pricing, "best for") is **not** sourced from the CLI —
-it is a curated catalog in `src/modelCatalog.ts`, because `--models` returns names
-only and the "best for" prose does not exist in the CLI at all. See ADR-009.
+Model metadata (context window, pricing) comes **live from the CLI** via
+`--models-json`. Only the "best for" descriptions are curated, in
+`src/modelCatalog.ts`, because the CLI does not provide them. See ADR-010.
 
 ---
 
@@ -422,7 +393,7 @@ For issues and feature requests, please use the [GitHub issue tracker](https://g
 
 **Maintained by:** Informa AI Team  
 **Publisher:** Informa PLC  
-**Version:** 0.3.2  
+**Version:** 0.3.3  
 **Last Updated:** 2026-11-23  
 **License:** MIT
 

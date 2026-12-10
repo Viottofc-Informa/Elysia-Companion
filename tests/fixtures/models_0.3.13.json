@@ -1,0 +1,131 @@
+{
+  "version": "0.3.13",
+  "models": [
+    {
+      "id": "deepseek-v4.1-flash",
+      "default": true,
+      "active": true,
+      "context_tokens": 1048576,
+      "auto_compact_tokens": 900000,
+      "input_usd_per_1m": "$0.37",
+      "output_usd_per_1m": "$1.50"
+    },
+    {
+      "id": "deepseek-v4",
+      "default": false,
+      "active": false,
+      "context_tokens": 1048576,
+      "auto_compact_tokens": 900000,
+      "input_usd_per_1m": "$1.74",
+      "output_usd_per_1m": "$3.48"
+    },
+    {
+      "id": "amazon.ergo-1.0",
+      "default": false,
+      "active": false,
+      "context_tokens": 1000000,
+      "auto_compact_tokens": 850000,
+      "input_usd_per_1m": "$1.00",
+      "output_usd_per_1m": "$3.00"
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "default": false,
+      "active": false,
+      "context_tokens": 1000000,
+      "auto_compact_tokens": 850000,
+      "input_usd_per_1m": "$2.20",
+      "output_usd_per_1m": "$11.00"
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "default": false,
+      "active": false,
+      "context_tokens": 1000000,
+      "auto_compact_tokens": 850000,
+      "input_usd_per_1m": "$0.11 / $0.55",
+      "output_usd_per_1m": "$0.55 / $2.75"
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "default": false,
+      "active": false,
+      "context_tokens": 272000,
+      "auto_compact_tokens": 230000,
+      "input_usd_per_1m": "$2.00",
+      "output_usd_per_1m": "$10.00"
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "default": false,
+      "active": false,
+      "context_tokens": 1050000,
+      "auto_compact_tokens": 900000,
+      "input_usd_per_1m": "$0.40",
+      "output_usd_per_1m": "$1.80"
+    },
+    {
+      "id": "gpt-5-4",
+      "default": false,
+      "active": false,
+      "context_tokens": 1050000,
+      "auto_compact_tokens": 900000,
+      "input_usd_per_1m": "$2.50",
+      "output_usd_per_1m": "$15.00"
+    },
+    {
+      "id": "gpt-5-4-mini",
+      "default": false,
+      "active": false,
+      "context_tokens": 400000,
+      "auto_compact_tokens": 340000,
+      "input_usd_per_1m": "$0.75",
+      "output_usd_per_1m": "$4.50"
+    },
+    {
+      "id": "gpt-5.3-codex",
+      "default": false,
+      "active": false,
+      "context_tokens": 400000,
+      "auto_compact_tokens": 340000,
+      "input_usd_per_1m": "$1.75",
+      "output_usd_per_1m": "$14.00"
+    },
+    {
+      "id": "kimi-k2.7-code",
+      "default": false,
+      "active": false,
+      "context_tokens": 262144,
+      "auto_compact_tokens": 220000,
+      "input_usd_per_1m": "$0.95",
+      "output_usd_per_1m": "$4.00"
+    },
+    {
+      "id": "kimi-k3",
+      "default": false,
+      "active": false,
+      "context_tokens": 1048576,
+      "auto_compact_tokens": 900000,
+      "input_usd_per_1m": "$3.30",
+      "output_usd_per_1m": "$16.50"
+    },
+    {
+      "id": "zai.glm-5.3",
+      "default": false,
+      "active": false,
+      "context_tokens": 1048576,
+      "auto_compact_tokens": 900000,
+      "input_usd_per_1m": "$1.40",
+      "output_usd_per_1m": "$4.40"
+    },
+    {
+      "id": "minimax-m2.5",
+      "default": false,
+      "active": false,
+      "context_tokens": 196608,
+      "auto_compact_tokens": 170000,
+      "input_usd_per_1m": "$0.30",
+      "output_usd_per_1m": "$1.20"
+    }
+  ]
+}

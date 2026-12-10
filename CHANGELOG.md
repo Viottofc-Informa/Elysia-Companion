@@ -2,6 +2,55 @@
 
 All notable changes to the "Elysia Companion" extension will be documented in this file.
 
+## [0.3.3] - 2026-12-10
+
+### Added
+- **Live per-model metadata from `elysia-code --models-json`** (requires CLI 0.3.13+).
+  Context window, auto-compact threshold and input/output pricing now come from the
+  CLI instead of a hand-maintained table, so they cannot drift from the gateway
+- **`default` badge** in the model selector, next to the existing `active` badge —
+  the gateway default and the model this session runs are different facts
+- `amazon.ergo-1.0` now appears with full metadata. It was present on the gateway
+  but missing from the curated catalog, so it previously rendered name-only — the
+  drift the catalog was always going to suffer
+- `tests/model_data.js` — a third test harness covering the CLI data path, and
+  `tests/fixtures/` with frozen real CLI 0.3.13 output
+
+### Changed
+- **Breaking: requires CLI 0.3.13 or newer.** The model list is read from
+  `--models-json`; older CLIs have no such flag and the dropdown shows its
+  "Failed to load models" state
+- `src/modelCatalog.ts` now holds **prose only** (`label`, `bestFor`). The numeric
+  catalog was deleted rather than kept as a fallback — two sources for the same
+  number always drift, and the CLI's is the one that is right
+- A model absent from the catalog now still shows its **live context and pricing**;
+  only the description is missing (previously it lost all metadata)
+- Tiered pricing (haiku) shows `(short prompt)` / `(long prompt)` instead of an
+  `up to 100K` note: the threshold is not in the CLI's JSON, and curating a copy
+  would let it go stale silently
+- Test count 58 → 87
+
+### Fixed
+- **The model dropdown listed parser garbage.** CLI 0.3.13 changed `--models` from
+  one bare id per line to five lines per model and replaced the `← active` marker
+  with a `[default, active]` tag. The line-based parser returned **72 "models"** —
+  including the literal ids `Context`, `Auto`, `Input`, `Output`, `Price` and
+  `Pricing:` — and reported the active model as `unknown`. Parsing is now JSON, and
+  `tests/model_data.js` pins the correct result (14 models) so a shape change fails
+  the suite instead of reaching the user
+- **Configuration card showed `Status: enabled`** instead of `Active`. The parser
+  matched `Status` with a last-match-wins prefix test, and the CLI prints a `Status`
+  line under both Usage (`Active`) and Compression (`enabled`). The parser is now
+  section-aware and reads the Usage block only
+
+### Security
+- Removed the `Object.prototype` lookup that the old design needed. Rows are now
+  resolved objects built in the extension, so a gateway model named `toString` or
+  `__proto__` can no longer reach the prototype chain and render a literal
+  `undefined`. The bug class is closed structurally, not just guarded
+- Every interpolated display string is escaped, now including the pre-rendered
+  ones — `line2` and `bestFor` carry gateway-supplied text at runtime
+
 ## [0.3.2] - 2026-11-23
 
 ### Added

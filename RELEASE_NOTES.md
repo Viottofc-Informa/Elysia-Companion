@@ -1,62 +1,43 @@
-# Release Notes v0.3.2 — Model Selector with Metadata
+# Release Notes v0.3.3 — Live Model Metadata
 
-**Release Date:** 2026-11-23  
-**Download:** [elysia-companion-0.3.2.vsix](releases/elysia-companion-0.3.2.vsix)
+**Release Date:** 2026-12-10 · **Requires:** Elysia CLI 0.3.13 or newer
+**Download:** [elysia-companion-0.3.3.vsix](releases/elysia-companion-0.3.3.vsix)
 
 ---
 
 ## 🎯 What's New
 
-### 🤖 Rich Model Selector with Metadata
+### 🤖 Model metadata now comes from the CLI
 
-Every row in the Usage tab's model dropdown now shows **two lines** — the model
-name plus a metadata line with context window and pricing:
+The model dropdown's context windows and prices are read live from
+`elysia-code --models-json` instead of a hand-maintained table in the extension.
+When the gateway changes a price, the dropdown is right without an extension update.
+
+Each row still shows two lines, and the `ⓘ` tooltip still carries the full detail:
 
 ```
-kimi-k2.7-code
-262K ctx · $3.30 in / $16.50 out  ⓘ
+deepseek-v4.1-flash   [active] [default]
+1M ctx · $0.37 in / $1.50 out  ⓘ
 ```
 
-The `ⓘ` info button opens a detail tooltip with:
-- **"Best for"** description (e.g., "General-purpose coding & long-form tasks")
-- **Exact context window** and auto-compact threshold
-- **Full input/output pricing**, including tiered pricing for models that
-  charge differently below/above a prompt-length threshold
+The **`default`** badge is new — it marks the model new sessions get, which is not
+always the model the current session is running.
 
-The tooltip opens on hover or keyboard focus, flips above the row when viewport
-height is short, and closes on scroll. Metadata covers all 13 gateway models;
-a model returned by `elysia-code --models` but not in the catalog still renders
-and stays selectable — just without the metadata line or info button.
+### 🐛 Fixed: the model dropdown was full of junk
 
-### 📋 Provenance Footer
+The Elysia CLI changed the shape of `--models` in 0.3.13 (five lines per model
+instead of one, and a new `[default, active]` tag). The extension's parser still
+expected the old format, so it returned **72 "models"** — including `Context`,
+`Auto`, `Input`, `Output` and `Price` rendered as if they were selectable models —
+and reported the active model as `unknown`.
 
-The dropdown footer now credits the metadata source and verification date:
-`Details from pilots.ai.informa.com/elysia-code/ · verified 2026-11-23`.
+The list is now parsed as JSON, which the CLI provides for exactly this purpose.
 
----
+### 🐛 Fixed: "Status: enabled" on the Configuration card
 
-## 🔧 Changed
-
-- Model selector row height increased (2 lines + info button)
-- Dropdown `max-height` raised from `300px` to `min(60vh, 520px)` to fit taller rows
-- Dropdown footer is now `position: sticky` so it's always visible
-
----
-
-## 🐛 Fixed
-
-- **Clicking a model did nothing** (regression caught in testing): inline `onclick`
-  handlers were referencing an IIFE-scoped variable invisible to the global scope
-  where the browser evaluates them. Now routed through a `window`-level function
-  with index-based resolution.
-- **Prototype-key models**: a gateway model named `toString`/`constructor`/`__proto__`
-  would have rendered a literal `"undefined"` metadata line and thrown in the
-  tooltip. Now guarded by `hasOwnProperty`.
-- **Tooltip off-screen in narrow panels**: the left-edge clamp could push the tooltip
-  to negative coordinates in a sidebar narrower than ~300px. Now clamped low-to-high.
-- **VSIX packaging leaks**: build scripts (`.ps1`/`.cmd`/`.sh`), source maps
-  (`.js.map`), and legacy mockup HTML files were being bundled — ~11 extra files
-  totaling ~125 KB. Excluded in `.vscodeignore`.
+The CLI prints a `Status` line in two different sections: `Active` under Usage and
+`enabled` under Compression. The parser took whichever came last, so the card and
+the status-bar tooltip showed the compression state instead of your quota status.
 
 ---
 
@@ -64,29 +45,25 @@ The dropdown footer now credits the metadata source and verification date:
 
 | File | Description | Size |
 |------|-------------|------|
-| [elysia-companion-0.3.2.vsix](releases/elysia-companion-0.3.2.vsix) | VS Code Extension Package | ~56 KB |
+| [elysia-companion-0.3.3.vsix](releases/elysia-companion-0.3.3.vsix) | VS Code Extension Package | ~57 KB |
 
 ---
 
 ## 🔧 Installation
 
 ```powershell
-code --install-extension elysia-companion-0.3.2.vsix
+code --install-extension elysia-companion-0.3.3.vsix
 ```
-
-Or install via VS Code:
-1. Open Extensions panel (`Ctrl+Shift+X`)
-2. Click "..." (More Actions) → "Install from VSIX"
-3. Select `elysia-companion-0.3.2.vsix`
 
 ---
 
 ## 🔄 Upgrade Notes
 
-**From v0.3.1:** Seamless upgrade. Reload the VS Code window after installation.
-If you installed the earlier `0.3.2` pre-fix build, uninstall it first
-(`code --uninstall-extension fernando.viotto.elysia-companion`), then install
-this one.
+**Requires Elysia CLI 0.3.13 or newer.** On an older CLI the model dropdown will
+show "Failed to load models" — everything else keeps working. Update the CLI first
+with `elysia-code --update`.
+
+**From v0.3.2:** seamless. Reload the VS Code window after installing.
 
 ---
 

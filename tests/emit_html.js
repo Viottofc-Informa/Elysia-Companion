@@ -49,11 +49,13 @@ const checks = [];
 const check = (name, pass, detail) => checks.push({ name, pass, detail: detail || '' });
 
 check('HTML emitted', html.length > 1000, html.length + ' chars');
-check('catalog injected into webview',
-  /const MODEL_CATALOG = \{"/.test(html));
-check('13 catalog entries present',
-  (html.match(/"label":/g) || []).length === 13,
-  (html.match(/"label":/g) || []).length + ' label keys');
+// The catalog blob used to be injected here at build time. Model data now arrives
+// at runtime over postMessage (see tests/model_data.js for the data path), so the
+// emitted HTML must carry NO model data at all.
+check('no model data baked into the emitted HTML',
+  !/const MODEL_CATALOG/.test(html) && !/"bestFor":/.test(html));
+check('row builder reads the pre-rendered view fields',
+  /view\.line2/.test(html) && /view\.hasTip/.test(html) && /view\.isActive/.test(html));
 check('tooltip element on body',
   /<div class="model-tooltip" id="modelTooltip"/.test(html));
 check('provenance footer present',
@@ -81,7 +83,7 @@ check('no model id is interpolated into a handler string', () => {
 // expression. The global-scope handler checks in dom_sim2.js cover this properly by
 // evaluating the real attribute text — they catch the bug (verified by mutation).
 check('no stray unescaped catalog close-tag',
-  !/<\/script>/.test(html.split('const MODEL_CATALOG = ')[1].split(';')[0] || ''));
+  !/const MODEL_CATALOG/.test(html));
 check('old single-line row markup removed',
   !/'<span class="model-item-name">' \+ model \+ '<\/span>' \+\s*\n\s*\(isActive \? '<span class="model-item-badge">active<\/span>' : ''\) \+\s*\n\s*'<\/div>'/.test(html));
 check('model-dropdown max-height updated',

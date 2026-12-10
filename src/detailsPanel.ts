@@ -1,9 +1,7 @@
 import * as vscode from 'vscode';
-import { ElysiaConfig, CompressionStats, RecentRequest } from './elysiaService';
-
-import { ElysiaService } from './elysiaService';
+import { ElysiaConfig, CompressionStats, RecentRequest, ElysiaService } from './elysiaService';
 import { SettingsService, PluginState } from './settingsService';
-import { buildCatalogView } from './modelCatalog';
+import { buildModelViews, ModelsResponse } from './modelCatalog';
 
 type TabName = 'usage' | 'compression' | 'plugins';
 
@@ -95,19 +93,21 @@ export class DetailsPanel {
             await vscode.commands.executeCommand('elysiaUsage.restartCompression');
             break;
           case 'loadModels':
-            // Get models from extension and send back to webview
+            // Fetch the model list, then pre-render it. The webview receives
+            // finished display strings: buildModelViews is the only formatter, so
+            // the client never re-implements formatting (or re-derives a price).
             try {
-              const models = await vscode.commands.executeCommand('elysiaUsage.getModels') as { models: string[], activeModel: string };
+              const response = await vscode.commands.executeCommand('elysiaUsage.getModels') as ModelsResponse;
               this.panel.webview.postMessage({
                 type: 'modelsLoaded',
-                models: models.models,
-                activeModel: models.activeModel
+                models: buildModelViews(response),
+                activeModel: response.active
               });
             } catch (err) {
               this.panel.webview.postMessage({
                 type: 'modelsLoaded',
                 models: [],
-                activeModel: 'unknown'
+                activeModel: null
               });
             }
             break;
@@ -241,12 +241,6 @@ export class DetailsPanel {
       statusText = 'Warning';
       statusClass = 'warning';
     }
-
-    // Per-model metadata, pre-rendered for the webview. Serialised into the HTML
-    // because the model rows are built in client-side JS, which cannot call the
-    // TypeScript formatters. Text is embedded as JSON, so escape `</` to keep it
-    // from terminating the surrounding <script> block early.
-    const catalogJson = JSON.stringify(buildCatalogView()).replace(/<\//g, '<\\/');
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -744,6 +738,13 @@ export class DetailsPanel {
             color: var(--color-success-text);
             font-weight: 600;
             margin-left: auto;
+        }
+
+        /* The gateway default is a weaker fact than the active model, so it is
+           muted rather than given the active badge's filled treatment. */
+        .model-item-badge.default {
+            background: var(--vscode-badge-bg, var(--color-border));
+            color: var(--vscode-badge-fg, var(--color-text-secondary));
         }
 
         .model-info-btn {
@@ -1723,11 +1724,9 @@ export class DetailsPanel {
         (function() {
             const vscode = acquireVsCodeApi();
 
-            // Per-model metadata, pre-rendered by the extension (see modelCatalog.ts).
-            // A model missing from this map still renders — just without line 2 or ⓘ.
-            const MODEL_CATALOG = ${catalogJson};
-
-            // State
+            // Per-model rows, pre-rendered by the extension (see modelCatalog.ts).
+            // Numbers come from the CLI's --models-json; the prose comes from the
+            // catalog. Formatting never happens here — every string arrives ready.
             let availableModels = [];
             let selectedModel = null;
             let currentModel = '${config.model}';
@@ -2058,7 +2057,12 @@ export class DetailsPanel {
                 const list = document.getElementById('modelList');
 
                 availableModels = models;
-                currentModel = activeModel;
+                // --config already supplies the active model. Only override when the
+                // CLI JSON actually flagged one; otherwise keep the known value rather
+                // than showing "null" in the header.
+                if (activeModel) {
+                    currentModel = activeModel;
+                }
 
                 // Update current model display
                 document.getElementById('currentModelName').textContent = currentModel;
@@ -2066,34 +2070,39 @@ export class DetailsPanel {
                 if (models.length === 0) {
                     list.innerHTML = '<div class="model-error">Failed to load models</div>';
                 } else {
-                    list.innerHTML = models.map(function(model, index) {
-                        const isActive = model === activeModel;
-                        const meta = lookupMeta(model);
-                        const id = escapeHtml(model);
+                    list.innerHTML = models.map(function(view, index) {
+                        const isActive = view.isActive;
+                        const id = escapeHtml(view.id);
                         // Handlers receive the row INDEX, not the model ID. An index is
                         // pure digits, so nothing user- or gateway-supplied is ever
                         // interpolated into a JS string literal inside an attribute —
                         // ids containing ' or \ would otherwise break out of the
                         // quoting. The id is resolved at call time from availableModels.
                         //
-                        // Second line and ⓘ appear only when metadata exists. A model
-                        // missing from the catalog still renders and stays selectable.
-                        const infoBtn = meta
+                        // Every field here is escaped before it reaches markup, including
+                        // the pre-rendered strings: they carry gateway-supplied ids and
+                        // prices, so they are data, not trusted markup.
+                        const infoBtn = view.hasTip
                             ? '<button class="model-info-btn" type="button"' +
-                              ' aria-label="Details for ' + escapeHtml(meta.label) + '"' +
+                              ' aria-label="Details for ' + escapeHtml(view.label) + '"' +
                               ' onmouseenter="showModelTip(this, ' + index + ')"' +
                               ' onmouseleave="hideModelTip()"' +
                               ' onfocus="showModelTip(this, ' + index + ')"' +
                               ' onblur="hideModelTip()"' +
                               ' onclick="event.stopPropagation()">&#9432;</button>'
                             : '';
-                        const metaLine = meta
-                            ? '<div class="model-item-meta">' + escapeHtml(meta.line2) + '</div>'
+                        const metaLine = view.line2
+                            ? '<div class="model-item-meta">' + escapeHtml(view.line2) + '</div>'
                             : '';
+                        // 'default' and 'active' are different facts: the gateway default
+                        // is what new sessions get, the active badge is what this one runs.
+                        const badges =
+                            (isActive ? '<span class="model-item-badge">active</span>' : '') +
+                            (view.isDefault && !isActive ? '<span class="model-item-badge default">default</span>' : '');
                         return '<div class="model-item ' + (isActive ? 'selected' : '') + '" onclick="selectModelByIndex(' + index + ')">' +
                             '<div class="model-item-head">' +
                             '<span class="model-item-name">' + id + '</span>' +
-                            (isActive ? '<span class="model-item-badge">active</span>' : '') +
+                            badges +
                             infoBtn +
                             '</div>' +
                             metaLine +
@@ -2129,46 +2138,44 @@ export class DetailsPanel {
                     .replace(/'/g, '&#39;');
             }
 
-            // Own-property lookup. Plain bracket access would reach Object.prototype,
-            // so a gateway model named "toString" or "constructor" would look like it
-            // had metadata — rendering a literal "undefined" second line and throwing
-            // in buildTipHtml — instead of degrading to name-only as documented.
-            function lookupMeta(modelId) {
-                return Object.prototype.hasOwnProperty.call(MODEL_CATALOG, modelId)
-                    ? MODEL_CATALOG[modelId]
-                    : undefined;
-            }
-
             function tooltipRow(label, value) {
                 return '<div class="model-tooltip-row"><span>' + escapeHtml(label) +
                        '</span><span>' + escapeHtml(value) + '</span></div>';
             }
 
-            function buildTipHtml(meta) {
-                // Tiered models (haiku) render both ranges — the list's fixed-width
-                // second line cannot, which is exactly why the tooltip exists.
+            function buildTipHtml(view) {
+                // Tiered models (haiku) render both rate ranges — the list's
+                // fixed-width second line can only show the short one, which is
+                // exactly why the tooltip exists.
                 const rows = [
-                    '<div class="model-tooltip-title">' + escapeHtml(meta.label) + '</div>',
-                    '<div class="model-tooltip-desc">' + escapeHtml(meta.bestFor) + '</div>',
-                    tooltipRow('Context', meta.contextText),
-                    tooltipRow('Auto-compact', meta.autoCompactText)
+                    '<div class="model-tooltip-title">' + escapeHtml(view.label) + '</div>'
                 ];
-                meta.inputLines.forEach(function(line, i) {
+                // Prose and numbers degrade independently: a model can be known to
+                // the CLI but not the catalog, or vice versa.
+                if (view.bestFor) {
+                    rows.push('<div class="model-tooltip-desc">' + escapeHtml(view.bestFor) + '</div>');
+                }
+                if (view.contextText) {
+                    rows.push(tooltipRow('Context', view.contextText));
+                }
+                if (view.autoCompactText) {
+                    rows.push(tooltipRow('Auto-compact', view.autoCompactText));
+                }
+                view.inputLines.forEach(function(line, i) {
                     rows.push(tooltipRow(i === 0 ? 'Input' : '', line));
                 });
-                meta.outputLines.forEach(function(line, i) {
+                view.outputLines.forEach(function(line, i) {
                     rows.push(tooltipRow(i === 0 ? 'Output' : '', line));
                 });
                 return rows.join('');
             }
 
             window.showModelTip = function(anchorEl, index) {
-                const modelId = availableModels[index];
-                const meta = lookupMeta(modelId);
+                const view = availableModels[index];
                 const tooltip = getTooltip();
-                if (!meta || !tooltip) return;
+                if (!view || !view.hasTip || !tooltip) return;
 
-                tooltip.innerHTML = buildTipHtml(meta);
+                tooltip.innerHTML = buildTipHtml(view);
                 tooltip.classList.add('open');
 
                 // Measure after the content is in place — the tooltip sizes to its text.
@@ -2218,9 +2225,9 @@ export class DetailsPanel {
             // row index, and this function — which does close over 'availableModels'
             // — turns it into a model id.
             window.selectModelByIndex = function(index) {
-                const model = availableModels[index];
-                if (typeof model === 'string') {
-                    window.selectModel(model);
+                const view = availableModels[index];
+                if (view && typeof view.id === 'string') {
+                    window.selectModel(view.id);
                 }
             };
 
